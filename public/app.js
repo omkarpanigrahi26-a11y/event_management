@@ -1,0 +1,171 @@
+// app.js - Express application setup
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const db = require('./db');
+
+const app = express();
+
+// Middleware
+app.use(cors());
+app.use(express.json());
+app.use(express.static('public'));
+
+// ------------------
+// Test DB connection
+// ------------------
+app.get('/api/testdb', async (req, res) => {
+  try {
+    const [rows] = await db.query('SELECT * FROM Events');
+    res.json(rows);
+  } catch (err) {
+    console.error('❌ Database connection failed:', err);
+    res.status(500).json({ message: 'Database connection failed' });
+  }
+});
+
+// ----------
+// Root route
+// ----------
+app.get('/', (req, res) => {
+  res.send('Event Registration API running successfully 🎉');
+});
+
+// -----------------
+// Registration route
+// -----------------
+app.post('/api/register', async (req, res) => {
+  const { userId, eventId, gender, contact, email } = req.body;
+  try {
+    const [userRows] = await db.query('SELECT Age FROM Users WHERE UserID = ?', [userId]);
+    if (userRows.length === 0) return res.status(400).json({ message: 'User not found' });
+
+    const userAge = userRows[0].Age;
+    const [countRows] = await db.query('SELECT COUNT(*) AS total FROM Registrations');
+    const newRegId = 'R' + String(countRows[0].total + 1).padStart(3, '0');
+
+    await db.query(
+      'INSERT INTO Registrations (RegID, UserID, EventID, Age, Gender, Contact, Email) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [newRegId, userId, eventId, userAge, gender, contact, email]
+    );
+
+    res.status(200).json({ message: 'Registration successful', regId: newRegId });
+  } catch (err) {
+    console.error('❌ Registration failed:', err);
+    res.status(500).json({ message: 'Registration failed' });
+  }
+});
+
+// -------------------------------
+// View registrations (admin route)
+// -------------------------------
+app.get('/api/registrations', async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT 
+        R.RegID,
+        U.FirstName,
+        U.LastName,
+        R.EventID,
+        E.Name AS EventName,
+        R.Gender,
+        R.Contact,
+        R.Email
+      FROM Registrations R
+      JOIN Users U ON R.UserID = U.UserID
+      JOIN Events E ON R.EventID = E.EventID
+      ORDER BY R.RegID ASC
+    `);
+    res.json(rows);
+  } catch (err) {
+    console.error('❌ Failed to fetch registrations:', err);
+    res.status(500).json({ message: 'Failed to fetch registrations' });
+  }
+});
+
+// -----------------
+// Feedback routes
+// -----------------
+app.post('/api/feedback', async (req, res) => {
+  const { userId, eventId, comments, rating } = req.body;
+  try {
+    const [countRows] = await db.query('SELECT COUNT(*) AS total FROM Feedback');
+    const feedbackId = countRows[0].total + 1;
+
+    await db.query(
+      'INSERT INTO Feedback (FeedbackID, UserID, EventID, Comments, Rating) VALUES (?, ?, ?, ?, ?)',
+      [feedbackId, userId, eventId, comments, rating]
+    );
+
+    res.status(200).json({ message: 'Feedback submitted successfully' });
+  } catch (err) {
+    console.error('❌ Error saving feedback:', err);
+    res.status(500).json({ message: 'Error saving feedback' });
+  }
+});
+
+app.get('/api/feedback', async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT 
+        F.FeedbackID,
+        U.FirstName,
+        U.LastName,
+        E.Name AS EventName,
+        F.Comments,
+        F.Rating
+      FROM Feedback F
+      JOIN Users U ON F.UserID = U.UserID
+      JOIN Events E ON F.EventID = E.EventID
+      ORDER BY F.FeedbackID ASC
+    `);
+    res.json(rows);
+  } catch (err) {
+    console.error('❌ Failed to fetch feedback:', err);
+    res.status(500).json({ message: 'Failed to fetch feedback' });
+  }
+});
+
+// -----------------
+// Payment routes
+// -----------------
+app.post('/api/payment', async (req, res) => {
+  const { eventId, transactionId, mode, amount } = req.body;
+  try {
+    const [countRows] = await db.query('SELECT COUNT(*) AS total FROM Payment');
+    const paymentId = countRows[0].total + 1;
+
+    await db.query(
+      'INSERT INTO Payment (PaymentID, EventID, TransactionID, Mode, Amount) VALUES (?, ?, ?, ?, ?)',
+      [paymentId, eventId, transactionId, mode, amount]
+    );
+
+    res.status(200).json({ message: 'Payment recorded successfully' });
+  } catch (err) {
+    console.error('❌ Error recording payment:', err);
+    res.status(500).json({ message: 'Error recording payment' });
+  }
+});
+
+app.get('/api/payment', async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT 
+        P.PaymentID,
+        E.Name AS EventName,
+        P.TransactionID,
+        P.Mode,
+        P.Amount
+      FROM Payment P
+      JOIN Events E ON P.EventID = E.EventID
+      ORDER BY P.PaymentID ASC
+    `);
+    res.json(rows);
+  } catch (err) {
+    console.error('❌ Failed to fetch payments:', err);
+    res.status(500).json({ message: 'Failed to fetch payments' });
+  }
+});
+
+// Export Express app (server.js will import and start it)
+module.exports = app;
